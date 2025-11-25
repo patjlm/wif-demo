@@ -1,0 +1,17 @@
+# Terraform
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate
+terraform.tfstate.backup
+*.tfvars
+*.tfvars.json
+
+# Private keys
+private_key.pem
+public_key.pem
+
+# Generated config
+config.yaml
+
+# Go binary
+wif-demo
