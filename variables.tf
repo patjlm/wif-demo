@@ -46,8 +46,8 @@ variable "allowed_audiences" {
   default     = ["gcp-client-id"]
 }
 
-variable "service_account_id" {
-  description = "Service Account ID for impersonation"
+variable "oidc_subject" {
+  description = "OIDC subject claim (sub) from JWT - represents Kubernetes ServiceAccount"
   type        = string
-  default     = "wif-demo-sa"
+  default     = "system:serviceaccount:default:wif-demo"
 }

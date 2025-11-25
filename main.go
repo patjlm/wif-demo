@@ -13,7 +13,6 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google/externalaccount"
 	"google.golang.org/api/iterator"
-	oauth2api "google.golang.org/api/oauth2/v2"
 	"google.golang.org/api/option"
 	"gopkg.in/yaml.v3"
 )
@@ -25,9 +24,9 @@ type Config struct {
 		Zone      string `yaml:"zone"`
 	} `yaml:"gcp"`
 	WorkloadIdentity struct {
-		PoolID             string `yaml:"pool_id"`
-		ProviderID         string `yaml:"provider_id"`
-		ImpersonateSAEmail string `yaml:"impersonate_sa_email"`
+		PoolID     string `yaml:"pool_id"`
+		ProviderID string `yaml:"provider_id"`
+		Principal  string `yaml:"principal"`
 	} `yaml:"workload_identity"`
 	OIDC struct {
 		IssuerURI      string `yaml:"issuer_uri"`
@@ -96,24 +95,9 @@ func (s *CustomTokenSupplier) SubjectToken(ctx context.Context, options external
 	return generateSignedJWT(s.config)
 }
 
-// showTokenIdentity displays the authenticated identity from tokeninfo API
-func showTokenIdentity(token *oauth2.Token) error {
-	ctx := context.Background()
-
-	// Call tokeninfo API
-	oauth2Service, err := oauth2api.NewService(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to create oauth2 service: %w", err)
-	}
-
-	tokenInfo, err := oauth2Service.Tokeninfo().AccessToken(token.AccessToken).Do()
-	if err != nil {
-		return fmt.Errorf("failed to get tokeninfo: %w", err)
-	}
-
-	fmt.Printf("🔐 Authenticated as (from tokeninfo API): %s\n", tokenInfo.Email)
-
-	return nil
+// showPrincipal displays the authenticated principal
+func showPrincipal(config *Config) {
+	fmt.Printf("🔐 Authenticated as: %s\n\n", config.WorkloadIdentity.Principal)
 }
 
 // --- Step 2 & 3: Token Exchange and API Call ---
@@ -129,14 +113,13 @@ func main() {
 
 	fmt.Println("✅ 1. Configuration loaded successfully.")
 
-	// 2. Configure the Workload Identity Federation TokenSource with impersonation
+	// 2. Configure the Workload Identity Federation TokenSource (direct principal access)
 	stsConfig := externalaccount.Config{
-		Audience:                       fmt.Sprintf("//iam.googleapis.com/%s/providers/%s", config.WorkloadIdentity.PoolID, config.WorkloadIdentity.ProviderID),
-		SubjectTokenType:               "urn:ietf:params:oauth:token-type:jwt",
-		TokenURL:                       "https://sts.googleapis.com/v1/token",
-		ServiceAccountImpersonationURL: fmt.Sprintf("https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/%s:generateAccessToken", config.WorkloadIdentity.ImpersonateSAEmail),
-		Scopes:                         []string{SCOPE_COMPUTE, SCOPE_EMAIL},
-		SubjectTokenSupplier:           &CustomTokenSupplier{config: config},
+		Audience:             fmt.Sprintf("//iam.googleapis.com/%s/providers/%s", config.WorkloadIdentity.PoolID, config.WorkloadIdentity.ProviderID),
+		SubjectTokenType:     "urn:ietf:params:oauth:token-type:jwt",
+		TokenURL:             "https://sts.googleapis.com/v1/token",
+		Scopes:               []string{SCOPE_COMPUTE, SCOPE_EMAIL},
+		SubjectTokenSupplier: &CustomTokenSupplier{config: config},
 	}
 
 	tokenSource, err := externalaccount.NewTokenSource(ctx, stsConfig)
@@ -150,11 +133,8 @@ func main() {
 	}
 	fmt.Printf("✅ 2. GCP Access Token Obtained (Expires: %v)\n", gcpToken.Expiry.Format(time.RFC3339))
 
-	// Show the authenticated identity
-	err = showTokenIdentity(gcpToken)
-	if err != nil {
-		log.Fatalf("❌ Failed to get token info: %v", err)
-	}
+	// Show the authenticated principal
+	showPrincipal(config)
 
 	// 3. List VMs using the GCP Token
 	err = listComputeInstances(ctx, config, gcpToken)

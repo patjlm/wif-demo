@@ -102,26 +102,12 @@ resource "google_iam_workload_identity_pool_provider" "oidc_provider" {
   }
 }
 
-# Create Service Account for impersonation
-resource "google_service_account" "wif_sa" {
-  account_id   = var.service_account_id
-  display_name = "WIF Demo Service Account"
-  description  = "Service account for Workload Identity Federation demonstration"
-  project      = var.project_id
-}
-
-# Grant Compute Engine Viewer role to the service account
-resource "google_project_iam_member" "sa_compute_viewer" {
+# Grant Compute Engine Viewer role directly to the specific federated principal
+resource "google_project_iam_member" "federated_compute_viewer" {
   project = var.project_id
   role    = "roles/compute.viewer"
-  member  = "serviceAccount:${google_service_account.wif_sa.email}"
-}
-
-# Allow the federated identity to impersonate the service account
-resource "google_service_account_iam_member" "workload_identity_user" {
-  service_account_id = google_service_account.wif_sa.name
-  role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.pool.name}/attribute.iss/${local.issuer_uri}"
+  # Specific principal - grants to the exact subject from JWT
+  member  = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.pool.name}/subject/${var.oidc_subject}"
 }
 
 # Generate config.yaml for the Go application
@@ -132,14 +118,14 @@ resource "local_file" "config_yaml" {
       zone       = var.zone
     }
     workload_identity = {
-      pool_id              = google_iam_workload_identity_pool.pool.name
-      provider_id          = var.provider_id
-      impersonate_sa_email = google_service_account.wif_sa.email
+      pool_id     = google_iam_workload_identity_pool.pool.name
+      provider_id = var.provider_id
+      principal   = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.pool.name}/subject/${var.oidc_subject}"
     }
     oidc = {
       issuer_uri       = local.issuer_uri
       audience         = var.allowed_audiences[0]
-      subject          = "service-account-identity-from-idp"
+      subject          = var.oidc_subject
       private_key_path = "private_key.pem"
     }
   })

@@ -1,8 +1,3 @@
-output "service_account_email" {
-  description = "Service Account email for impersonation"
-  value       = google_service_account.wif_sa.email
-}
-
 output "workload_identity_pool" {
   description = "Workload Identity Pool name"
   value       = google_iam_workload_identity_pool.pool.name
